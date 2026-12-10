@@ -444,15 +444,7 @@ if ("NDEFReader" in window) {
       nfcStatus.textContent = "Tag written successfully";
     } catch (error) {
       console.error("Could not write the sync URL to an NFC tag.", error);
-      if (error?.name === "AbortError") {
-        nfcStatus.textContent = "NFC write canceled.";
-      } else if (error?.name === "NotAllowedError") {
-        nfcStatus.textContent = "NFC access was denied. Allow access and try again.";
-      } else if (error?.name === "NotSupportedError") {
-        nfcStatus.textContent = "NFC writing is not supported on this device.";
-      } else {
-        nfcStatus.textContent = "Could not write to the NFC tag. Try again.";
-      }
+      nfcStatus.textContent = error.name + ": " + error.message;
     } finally {
       nfcWriteButton.disabled = false;
     }
