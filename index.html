@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fa">
+  <meta name="description" content="A private, offline-first space for your team's schedule, tasks, and shared costs.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Roster">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Roster</title>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Roster home">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span>Roster</span>
+      </a>
+      <p class="side-label">Workspace</p>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" type="button" data-view="overview"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg>Overview</button>
+        <button class="nav-item" type="button" data-view="schedule"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M6 2.8v3M14 2.8v3M3 8h14M6 11h2M10 11h2M6 14h2"/></svg>Schedule</button>
+        <button class="nav-item" type="button" data-view="tasks"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9"/><path d="m3 5 1 1 2-2M3 10l1 1 2-2M3 15l1 1 2-2"/></svg>Tasks</button>
+        <button class="nav-item" type="button" data-view="expenses"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h13m0 0-3-3m3 3-3 3M17 14H4m0 0 3-3m-3 3 3 3"/></svg>Expenses</button>
+        <button class="nav-item" type="button" data-view="sync"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7"/><path d="M3 3v4h4M4 13a6.5 6.5 0 0 0 11 2l2-2"/><path d="M17 17v-4h-4"/></svg>Sync</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>Saved on this device</span>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">YOUR GROUP</p>
+          <h1 id="page-title">Overview</h1>
+        </div>
+        <span class="offline-label"><span class="status-dot" aria-hidden="true"></span>Offline ready</span>
+      </header>
+
+      <section class="view active" id="view-overview" aria-labelledby="page-title">
+        <div class="welcome-row">
+          <div>
+            <h2>Group overview</h2>
+            <p class="muted">A shared plan, stored right here on this device.</p>
+          </div>
+          <button class="button button-primary" type="button" data-go="schedule">Add event <span aria-hidden="true">+</span></button>
+        </div>
+        <div class="stat-grid">
+          <article class="stat-card"><span class="stat-label">People</span><strong id="stat-members">0</strong><span class="stat-note">in your roster</span></article>
+          <article class="stat-card"><span class="stat-label">Next event</span><strong class="stat-event" id="stat-next-event">Nothing planned</strong><span class="stat-note" id="stat-next-date">Add a date to get started</span></article>
+          <article class="stat-card"><span class="stat-label">Open tasks</span><strong id="stat-tasks">0</strong><span class="stat-note">to do or in progress</span></article>
+          <article class="stat-card"><span class="stat-label">Unsettled</span><strong id="stat-balance">$0.00</strong><span class="stat-note">net group balance</span></article>
+        </div>
+        <div class="overview-grid">
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">UP NEXT</p><h2>Upcoming events</h2></div><button class="text-button" type="button" data-go="schedule">View schedule <span aria-hidden="true">→</span></button></div>
+            <div id="overview-events" class="compact-list"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">PEOPLE</p><h2>Your roster</h2></div><button class="text-button" type="button" data-go="members">Manage <span aria-hidden="true">→</span></button></div>
+            <div id="overview-members" class="member-chips"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-schedule" aria-labelledby="page-title" hidden>
+        <div class="section-intro"><div><h2>Schedule</h2><p class="muted">Meetings, events, and the details everyone needs.</p></div></div>
+        <div class="content-grid">
+          <article class="panel form-panel">
+            <div class="panel-heading"><div><p class="eyebrow">NEW EVENT</p><h2>Add event</h2></div></div>
+            <form id="event-form" class="stack-form">
+              <label>Title<input name="title" type="text" maxlength="100" placeholder="Build night" required></label>
+              <label>Date<input name="date" type="date" required></label>
+              <div class="form-row">
+                <label>Starts<input name="startTime" type="time" required></label>
+                <label>Ends<input name="endTime" type="time" required></label>
+              </div>
+              <label>Location<input name="location" type="text" maxlength="120" placeholder="Room 204 or online" required></label>
+              <button class="button button-primary" type="submit">Add event</button>
+            </form>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">UPCOMING</p><h2>All events</h2></div></div>
+            <div id="event-list" class="record-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-tasks" aria-labelledby="page-title" hidden>
+        <div class="section-intro"><div><h2>Tasks</h2><p class="muted">Keep small jobs moving and owners clear.</p></div></div>
+        <article class="panel task-create">
+          <div class="panel-heading"><div><p class="eyebrow">NEW TASK</p><h2>Add task</h2></div></div>
+          <form id="task-form" class="inline-form">
+            <label class="sr-only" for="task-title">Task name</label>
+            <input id="task-title" name="title" type="text" maxlength="120" placeholder="Order replacement parts" required>
+            <label class="sr-only" for="task-assignee">Assign to</label>
+            <select id="task-assignee" name="assignee"><option value="">No owner</option></select>
+            <button class="button button-primary" type="submit">Add task</button>
+          </form>
+        </article>
+        <div class="task-board" id="task-board"></div>
+      </section>
+
+      <section class="view" id="view-expenses" aria-labelledby="page-title" hidden>
+        <div class="section-intro"><div><h2>Expenses</h2><p class="muted">Record group costs and see who should pay whom.</p></div></div>
+        <div class="content-grid">
+          <article class="panel form-panel">
+            <div class="panel-heading"><div><p class="eyebrow">NEW COST</p><h2>Add expense</h2></div></div>
+            <form id="expense-form" class="stack-form">
+              <label>Description<input name="description" type="text" maxlength="120" placeholder="Pizza after practice" required></label>
+              <label>Amount<input name="amount" type="number" min="0.01" step="0.01" placeholder="24.50" required></label>
+              <label>Paid by<select name="paidBy" required></select></label>
+              <fieldset class="participant-field">
+                <legend>Split among</legend>
+                <div id="participant-list" class="check-list"></div>
+              </fieldset>
+              <button class="button button-primary" type="submit">Add expense</button>
+            </form>
+          </article>
+          <div class="stacked-panels">
+            <article class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">BALANCES</p><h2>Settle up</h2></div></div>
+              <div id="settlements" class="settlement-list"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">RECENT</p><h2>Expenses</h2></div></div>
+              <div id="expense-list" class="record-list"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-sync" aria-labelledby="page-title" hidden>
+        <div class="section-intro"><div><h2>Sync</h2><p class="muted">Share a compressed snapshot by QR or link. No account or server.</p></div></div>
+        <div class="sync-grid">
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">SHARE</p><h2>Create a sync link</h2></div></div>
+            <p class="body-copy">The link contains your roster, events, tasks, and expenses. Anyone with it can read that snapshot.</p>
+            <button class="button button-primary" id="create-sync" type="button">Create sync link</button>
+            <div id="qr-frame" class="qr-frame" aria-live="polite"><span>QR code appears here</span></div>
+            <label class="field-label" for="sync-link">Share link</label>
+            <div class="copy-row"><input id="sync-link" type="text" readonly placeholder="Create a link to share"><button class="button button-secondary" id="copy-sync" type="button" disabled>Copy</button></div>
+            <button class="button button-secondary nfc-write-button" id="write-nfc" type="button" hidden disabled>Write to NFC Tag</button>
+            <p class="small-note nfc-status" id="nfc-status" role="status" aria-live="polite" hidden></p>
+            <p class="small-note" id="sync-status" aria-live="polite">Keep the link private if your group details are private.</p>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">IMPORT</p><h2>Merge a sync link</h2></div></div>
+            <p class="body-copy">Paste a link from another group member. New records are added; newer copies of matching records are kept.</p>
+            <label class="sr-only" for="import-link">Sync link or compressed data</label>
+            <textarea id="import-link" rows="5" placeholder="Paste sync link or compressed data"></textarea>
+            <button class="button button-secondary" id="merge-sync" type="button">Merge into this device</button>
+            <p class="small-note">Your existing records stay here. Matching records use the latest saved version.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-members" aria-labelledby="page-title" hidden>
+        <div class="section-intro"><div><h2>Roster</h2><p class="muted">Names are stored only in this browser.</p></div></div>
+        <article class="panel member-panel">
+          <div class="panel-heading"><div><p class="eyebrow">PEOPLE</p><h2>Manage roster</h2></div></div>
+          <form id="member-form" class="inline-form">
+            <label class="sr-only" for="member-name">Member name</label>
+            <input id="member-name" name="name" type="text" maxlength="60" placeholder="Add a name" required>
+            <button class="button button-primary" type="submit">Add member</button>
+          </form>
+          <div id="member-list" class="record-list member-list"></div>
+        </article>
+      </section>
+
+      <footer class="app-footer">Your data stays in this browser. Share a sync link to move a snapshot between devices.</footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./vendor/lz-string.min.js"></script>
+  <script src="./vendor/qrcode.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
