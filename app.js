@@ -74,6 +74,40 @@ function getSyncBaseUrl() {
   return window.location.href.split("#")[0];
 }
 
+function createSyncUrl() {
+  const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(state));
+  const url = `${getSyncBaseUrl()}#data=${compressed}`;
+  document.querySelector("#sync-link").value = url;
+  document.querySelector("#copy-sync").disabled = false;
+  document.querySelector("#write-nfc").disabled = false;
+  return url;
+}
+
+function refreshSyncShare() {
+  let url;
+  try {
+    url = createSyncUrl();
+    const qr = qrcode(0, "L");
+    qr.addData(url);
+    qr.make();
+    document.querySelector("#qr-frame").innerHTML = qr.createSvgTag(5, 2);
+    document.querySelector("#sync-status").textContent = `Ready to share · ${url.length.toLocaleString()} characters`;
+  } catch (error) {
+    console.error("Could not create the QR code.", error);
+    if (url) {
+      document.querySelector("#qr-frame").textContent = "This workspace is too large for a QR code. Copy the link instead.";
+      document.querySelector("#sync-status").textContent = "The link was created, but the QR code could not fit this workspace.";
+      showToast("QR code is too large. You can still copy the link.", true);
+    } else {
+      document.querySelector("#qr-frame").textContent = "Could not create a sync link.";
+      document.querySelector("#sync-status").textContent = "The sync link could not be created.";
+      document.querySelector("#copy-sync").disabled = true;
+      document.querySelector("#write-nfc").disabled = true;
+      showToast("Could not create the sync link.", true);
+    }
+  }
+}
+
 function personName(id, fallback = "Removed member") {
   return state.members.find((member) => member.id === id)?.name || fallback;
 }
@@ -220,6 +254,7 @@ function showView(name) {
   document.querySelectorAll(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
   const titles = { overview: "Overview", schedule: "Schedule", tasks: "Tasks", expenses: "Expenses", sync: "Sync", members: "Roster" };
   document.querySelector("#page-title").textContent = titles[name] || "Overview";
+  if (name === "sync") refreshSyncShare();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -283,6 +318,7 @@ function mergeRecords(current, incoming) {
 }
 
 function mergeWorkspace(incoming) {
+  const previous = state;
   state = {
     ...state,
     members: mergeRecords(state.members, incoming.members),
@@ -293,6 +329,37 @@ function mergeWorkspace(incoming) {
   };
   const removed = new Set(state.deletedMemberIds);
   state.members = state.members.filter((member) => !removed.has(member.id));
+  const summary = { added: 0, updated: 0, removed: 0, deletionsAdded: 0 };
+  for (const collection of ["members", "events", "tasks", "expenses"]) {
+    const previousRecords = new Map(previous[collection].map((record) => [record.id, record]));
+    const currentRecords = new Map(state[collection].map((record) => [record.id, record]));
+    for (const [id, record] of currentRecords) {
+      const previousRecord = previousRecords.get(id);
+      if (!previousRecord) {
+        summary.added += 1;
+      } else if (JSON.stringify(previousRecord) !== JSON.stringify(record)) {
+        summary.updated += 1;
+      }
+    }
+    for (const id of previousRecords.keys()) {
+      if (!currentRecords.has(id)) summary.removed += 1;
+    }
+  }
+  const previousDeletions = new Set(previous.deletedMemberIds);
+  summary.deletionsAdded = state.deletedMemberIds.filter((id) => !previousDeletions.has(id)).length;
+  return summary;
+}
+
+function showSyncResult(summary) {
+  if (summary.added === 0 && summary.updated === 0 && summary.removed === 0) {
+    showToast(summary.deletionsAdded > 0 ? "Sync processed. No visible items changed." : "Workspace already up to date");
+    return;
+  }
+  const changes = [];
+  if (summary.added > 0) changes.push(`${summary.added} item${summary.added === 1 ? "" : "s"} added`);
+  if (summary.updated > 0) changes.push(`${summary.updated} item${summary.updated === 1 ? "" : "s"} updated`);
+  if (summary.removed > 0) changes.push(`${summary.removed} item${summary.removed === 1 ? "" : "s"} removed`);
+  showToast(`Synced: ${changes.join(", ")}`);
 }
 
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
@@ -400,27 +467,7 @@ document.querySelector("#expense-form").addEventListener("submit", (event) => {
 });
 
 document.querySelector("#create-sync").addEventListener("click", () => {
-  try {
-    const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(state));
-    const url = `${getSyncBaseUrl()}#data=${compressed}`;
-    const qr = qrcode(0, "L");
-    qr.addData(url);
-    qr.make();
-    document.querySelector("#qr-frame").innerHTML = qr.createSvgTag(5, 2);
-    document.querySelector("#sync-link").value = url;
-    document.querySelector("#copy-sync").disabled = false;
-    document.querySelector("#write-nfc").disabled = false;
-    document.querySelector("#sync-status").textContent = `Ready to share · ${url.length.toLocaleString()} characters`;
-  } catch (error) {
-    console.error("Could not create the QR code.", error);
-    document.querySelector("#qr-frame").textContent = "This workspace is too large for a QR code. Copy the link instead.";
-    document.querySelector("#sync-status").textContent = "The link was created, but the QR code could not fit this workspace.";
-    const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(state));
-    document.querySelector("#sync-link").value = `${getSyncBaseUrl()}#data=${compressed}`;
-    document.querySelector("#copy-sync").disabled = false;
-    document.querySelector("#write-nfc").disabled = false;
-    showToast("QR code is too large. You can still copy the link.", true);
-  }
+  refreshSyncShare();
 });
 
 const nfcWriteButton = document.querySelector("#write-nfc");
@@ -429,16 +476,11 @@ const nfcStatus = document.querySelector("#nfc-status");
 if ("NDEFReader" in window) {
   nfcWriteButton.hidden = false;
   nfcWriteButton.addEventListener("click", async () => {
-    const syncUrl = document.querySelector("#sync-link").value.trim();
     nfcStatus.hidden = false;
-    if (!syncUrl) {
-      nfcStatus.textContent = "Create a sync link before writing to a tag.";
-      return;
-    }
-
     nfcWriteButton.disabled = true;
     nfcStatus.textContent = "Hold an NFC tag near the back of your device...";
     try {
+      const syncUrl = createSyncUrl();
       const ndef = new window.NDEFReader();
       await ndef.write({ records: [{ recordType: "url", data: syncUrl }] });
       nfcStatus.textContent = "Tag written successfully";
@@ -452,8 +494,16 @@ if ("NDEFReader" in window) {
 }
 
 document.querySelector("#copy-sync").addEventListener("click", async () => {
+  let syncUrl;
   try {
-    await navigator.clipboard.writeText(document.querySelector("#sync-link").value);
+    syncUrl = createSyncUrl();
+  } catch (error) {
+    console.error("Could not create the sync link.", error);
+    showToast("Could not create the sync link.", true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(syncUrl);
     showToast("Sync link copied.");
   } catch (error) {
     console.error("Clipboard access failed.", error);
@@ -465,11 +515,10 @@ document.querySelector("#copy-sync").addEventListener("click", async () => {
 document.querySelector("#merge-sync").addEventListener("click", () => {
   try {
     const incoming = extractPayload(document.querySelector("#import-link").value);
-    const countBefore = state.members.length + state.events.length + state.tasks.length + state.expenses.length;
-    mergeWorkspace(incoming);
+    const summary = mergeWorkspace(incoming);
     saveState();
-    const countAfter = state.members.length + state.events.length + state.tasks.length + state.expenses.length;
-    showToast(`Sync merged. ${Math.max(0, countAfter - countBefore)} new records added.`);
+    refreshSyncShare();
+    showSyncResult(summary);
   } catch (error) {
     console.error("Could not merge sync data.", error);
     showToast(error.message || "Could not read the sync data.", true);
@@ -478,10 +527,18 @@ document.querySelector("#merge-sync").addEventListener("click", () => {
 
 function checkIncomingHash() {
   const params = new URLSearchParams(location.hash.slice(1));
-  if (params.has("data")) {
-    document.querySelector("#import-link").value = location.href;
+  if (!params.has("data")) return;
+
+  try {
+    const incoming = extractPayload(location.href);
+    const summary = mergeWorkspace(incoming);
+    saveState();
     showView("sync");
-    showToast("Sync link found. Merge it to add its records.");
+    showSyncResult(summary);
+  } catch (error) {
+    console.error("Could not process the incoming sync link.", error);
+    showView("sync");
+    showToast(error.message || "Could not read the sync data.", true);
   }
 }
 
@@ -489,7 +546,8 @@ const today = new Date();
 const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 document.querySelector('[name="date"]').value = todayISO;
 renderAll();
-checkIncomingHash();
+window.addEventListener("DOMContentLoaded", checkIncomingHash, { once: true });
+window.addEventListener("hashchange", checkIncomingHash);
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
   navigator.serviceWorker.register("./service-worker.js").catch((error) => {
