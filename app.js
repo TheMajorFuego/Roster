@@ -247,6 +247,7 @@ function renderAll() {
 }
 
 function showView(name) {
+  if (name !== "sync") stopQrScanner();
   document.querySelectorAll(".view").forEach((view) => {
     view.hidden = view.id !== `view-${name}`;
     view.classList.toggle("active", !view.hidden);
@@ -347,6 +348,12 @@ function mergeWorkspace(incoming) {
   }
   const previousDeletions = new Set(previous.deletedMemberIds);
   summary.deletionsAdded = state.deletedMemberIds.filter((id) => !previousDeletions.has(id)).length;
+  return summary;
+}
+
+function mergeSyncPayload(incoming) {
+  const summary = mergeWorkspace(incoming);
+  saveState();
   return summary;
 }
 
@@ -514,9 +521,7 @@ document.querySelector("#copy-sync").addEventListener("click", async () => {
 
 document.querySelector("#merge-sync").addEventListener("click", () => {
   try {
-    const incoming = extractPayload(document.querySelector("#import-link").value);
-    const summary = mergeWorkspace(incoming);
-    saveState();
+    const summary = mergeSyncPayload(extractPayload(document.querySelector("#import-link").value));
     refreshSyncShare();
     showSyncResult(summary);
   } catch (error) {
@@ -525,14 +530,159 @@ document.querySelector("#merge-sync").addEventListener("click", () => {
   }
 });
 
+const scanQrButton = document.querySelector("#scan-qr");
+const stopCameraButton = document.querySelector("#stop-camera");
+const qrScanner = document.querySelector("#qr-scanner");
+const qrViewfinder = document.querySelector("#qr-viewfinder");
+const qrVideo = document.querySelector("#qr-video");
+const qrScanStatus = document.querySelector("#qr-scan-status");
+const qrCanvas = document.createElement("canvas");
+let qrContext = null;
+let qrCameraStream = null;
+let qrAnimationFrame = null;
+let qrScanSession = 0;
+let qrLastScanAt = 0;
+
+function stopQrScanner() {
+  qrScanSession += 1;
+  if (qrAnimationFrame !== null) {
+    cancelAnimationFrame(qrAnimationFrame);
+    qrAnimationFrame = null;
+  }
+  if (qrCameraStream) {
+    qrCameraStream.getTracks().forEach((track) => track.stop());
+    qrCameraStream = null;
+  }
+  qrVideo.srcObject = null;
+  qrScanner.hidden = true;
+  qrViewfinder.hidden = false;
+  scanQrButton.disabled = false;
+  stopCameraButton.hidden = true;
+  qrScanStatus.hidden = true;
+  qrScanStatus.classList.remove("error");
+  qrScanStatus.textContent = "";
+}
+
+function showQrScanMessage(message, isError) {
+  qrScanner.hidden = false;
+  const cameraActive = qrCameraStream !== null;
+  qrViewfinder.hidden = !cameraActive;
+  stopCameraButton.hidden = !cameraActive;
+  scanQrButton.disabled = cameraActive;
+  qrScanStatus.textContent = message;
+  qrScanStatus.classList.toggle("error", isError);
+  qrScanStatus.hidden = false;
+}
+
+function isSyncUrl(value) {
+  try {
+    const url = new URL(value);
+    return new URLSearchParams(url.hash.slice(1)).has("data");
+  } catch {
+    return false;
+  }
+}
+
+function scanQrFrame(timestamp, session) {
+  if (session !== qrScanSession || !qrCameraStream) return;
+
+  try {
+    if (timestamp - qrLastScanAt >= 150 && qrVideo.readyState >= 2 && qrVideo.videoWidth > 0 && qrVideo.videoHeight > 0) {
+      qrLastScanAt = timestamp;
+      const scale = Math.min(1, 800 / qrVideo.videoWidth);
+      const width = Math.round(qrVideo.videoWidth * scale);
+      const height = Math.round(qrVideo.videoHeight * scale);
+      qrCanvas.width = width;
+      qrCanvas.height = height;
+      qrContext.drawImage(qrVideo, 0, 0, width, height);
+      const image = qrContext.getImageData(0, 0, width, height);
+      const result = window.jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
+
+      if (result) {
+        if (!isSyncUrl(result.data)) {
+          showQrScanMessage("This QR code is not a Roster sync link. Keep scanning or paste the sync link instead.", true);
+        } else {
+          let incoming;
+          try {
+            incoming = extractPayload(result.data);
+          } catch {
+            showQrScanMessage("This QR code does not contain valid sync data. Keep scanning or paste the sync link instead.", true);
+          }
+          if (incoming) {
+            stopQrScanner();
+            try {
+              const summary = mergeSyncPayload(incoming);
+              refreshSyncShare();
+              showSyncResult(summary);
+              showQrScanMessage("Sync link scanned and merged.", false);
+              return;
+            } catch (error) {
+              console.error("Could not merge the scanned sync link.", error);
+              showToast(error.message || "Could not merge the scanned sync link.", true);
+              showQrScanMessage("Could not merge the scanned QR code. Paste the sync link instead.", true);
+              return;
+            }
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error("Could not scan a QR code.", error);
+    stopQrScanner();
+    showQrScanMessage("Unable to scan with this camera. Paste the sync link instead.", true);
+    return;
+  }
+
+  if (session === qrScanSession && qrCameraStream) {
+    qrAnimationFrame = requestAnimationFrame((nextTimestamp) => scanQrFrame(nextTimestamp, session));
+  }
+}
+
+scanQrButton.addEventListener("click", async () => {
+  const session = ++qrScanSession;
+  qrLastScanAt = 0;
+  qrContext = qrCanvas.getContext("2d", { willReadFrequently: true });
+  qrScanner.hidden = false;
+  qrViewfinder.hidden = false;
+  qrScanStatus.hidden = true;
+  qrScanStatus.classList.remove("error");
+  scanQrButton.disabled = true;
+  stopCameraButton.hidden = false;
+
+  if (!qrContext || typeof window.jsQR !== "function") {
+    showQrScanMessage("QR scanning is unavailable. Paste the sync link instead.", true);
+    return;
+  }
+
+  try {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      throw new Error("Camera access is unavailable in this browser.");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    if (session !== qrScanSession) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    qrCameraStream = stream;
+    qrVideo.srcObject = stream;
+    await qrVideo.play();
+    qrAnimationFrame = requestAnimationFrame((timestamp) => scanQrFrame(timestamp, session));
+  } catch (error) {
+    if (session !== qrScanSession) return;
+    console.error("Could not start the QR scanner camera.", error);
+    stopQrScanner();
+    showQrScanMessage("Camera unavailable or permission denied. Paste the sync link instead.", true);
+  }
+});
+
+stopCameraButton.addEventListener("click", stopQrScanner);
+
 function checkIncomingHash() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.has("data")) return;
 
   try {
-    const incoming = extractPayload(location.href);
-    const summary = mergeWorkspace(incoming);
-    saveState();
+    const summary = mergeSyncPayload(extractPayload(location.href));
     showView("sync");
     showSyncResult(summary);
   } catch (error) {

@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=10">
   <title>Roster</title>
 </head>
 <body>
@@ -156,7 +156,17 @@
             <p class="body-copy">Paste a link from another group member. New records are added; newer copies of matching records are kept.</p>
             <label class="sr-only" for="import-link">Sync link or compressed data</label>
             <textarea id="import-link" rows="5" placeholder="Paste sync link or compressed data"></textarea>
-            <button class="button button-secondary" id="merge-sync" type="button">Merge into this device</button>
+            <div class="import-actions">
+              <button class="button button-secondary" id="scan-qr" type="button">Scan QR Code</button>
+              <button class="button button-secondary" id="merge-sync" type="button">Merge into this device</button>
+            </div>
+            <div class="qr-scanner" id="qr-scanner" hidden>
+              <div class="qr-viewfinder" id="qr-viewfinder">
+                <video id="qr-video" autoplay playsinline muted aria-label="Camera viewfinder for scanning a sync QR code"></video>
+              </div>
+              <button class="button button-secondary" id="stop-camera" type="button">Stop Camera</button>
+              <p class="qr-scan-status small-note" id="qr-scan-status" role="status" aria-live="polite" hidden></p>
+            </div>
             <p class="small-note">Your existing records stay here. Matching records use the latest saved version.</p>
           </article>
         </div>
@@ -180,8 +190,9 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./vendor/lz-string.min.js"></script>
-  <script src="./vendor/qrcode.js"></script>
-  <script type="module" src="./app.js"></script>
+  <script src="./vendor/lz-string.min.js?v=10"></script>
+  <script src="./vendor/qrcode.js?v=10"></script>
+  <script src="./vendor/jsQR.js?v=10"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>

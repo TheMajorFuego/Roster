@@ -120,6 +120,14 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .copy-row input { min-width: 0; font-size: 11px; }
 .nfc-write-button { margin-top: 10px; }
 .nfc-status { margin-top: 8px; }
+.import-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.qr-scanner { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+.qr-scanner[hidden], .qr-viewfinder[hidden] { display: none; }
+.qr-scanner button[hidden] { display: none; }
+.qr-viewfinder { width: min(100%, 480px); aspect-ratio: 4 / 3; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--line); background: #0f172a; }
+.qr-viewfinder video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.qr-scan-status { margin: 10px 0 0; padding: 9px 10px; border: 1px solid var(--line); color: #334155; }
+.qr-scan-status.error { border-color: var(--danger); color: var(--danger); }
 .small-note { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 #merge-sync { margin-top: 10px; }
 .app-footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.5; }
