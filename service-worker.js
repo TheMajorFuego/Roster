@@ -1,4 +1,4 @@
-const APP_VERSION = "10";
+const APP_VERSION = "12";
 const CACHE_NAME = `roster-shell-v${APP_VERSION}`;
 const APP_SHELL = [
   `./index.html?v=${APP_VERSION}`,

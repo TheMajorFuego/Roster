@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=10">
+  <link rel="stylesheet" href="./styles.css?v=12">
   <title>Roster</title>
 </head>
 <body>
@@ -147,6 +147,7 @@
             <div id="qr-frame" class="qr-frame" aria-live="polite"><span>QR code appears here</span></div>
             <label class="field-label" for="sync-link">Share link</label>
             <div class="copy-row"><input id="sync-link" type="text" readonly placeholder="Create a link to share"><button class="button button-secondary" id="copy-sync" type="button" disabled>Copy</button></div>
+            <p class="small-note sync-size-status" id="sync-size-status" role="status" aria-live="polite"></p>
             <button class="button button-secondary nfc-write-button" id="write-nfc" type="button" hidden disabled>Write to NFC Tag</button>
             <p class="small-note nfc-status" id="nfc-status" role="status" aria-live="polite" hidden></p>
             <p class="small-note" id="sync-status" aria-live="polite">Keep the link private if your group details are private.</p>
@@ -158,13 +159,18 @@
             <textarea id="import-link" rows="5" placeholder="Paste sync link or compressed data"></textarea>
             <div class="import-actions">
               <button class="button button-secondary" id="scan-qr" type="button">Scan QR Code</button>
+              <button class="button button-secondary" id="upload-qr-image" type="button">Upload QR Image</button>
               <button class="button button-secondary" id="merge-sync" type="button">Merge into this device</button>
+              <input class="sr-only" id="qr-image-input" type="file" accept="image/*" aria-label="Choose a QR code image">
             </div>
             <div class="qr-scanner" id="qr-scanner" hidden>
               <div class="qr-viewfinder" id="qr-viewfinder">
                 <video id="qr-video" autoplay playsinline muted aria-label="Camera viewfinder for scanning a sync QR code"></video>
               </div>
-              <button class="button button-secondary" id="stop-camera" type="button">Stop Camera</button>
+              <div class="qr-camera-actions">
+                <button class="button button-secondary" id="capture-frame" type="button" hidden>Capture Frame</button>
+                <button class="button button-secondary" id="stop-camera" type="button" hidden>Stop Camera</button>
+              </div>
               <p class="qr-scan-status small-note" id="qr-scan-status" role="status" aria-live="polite" hidden></p>
             </div>
             <p class="small-note">Your existing records stay here. Matching records use the latest saved version.</p>
@@ -190,9 +196,9 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./vendor/lz-string.min.js?v=10"></script>
-  <script src="./vendor/qrcode.js?v=10"></script>
-  <script src="./vendor/jsQR.js?v=10"></script>
-  <script type="module" src="./app.js?v=10"></script>
+  <script src="./vendor/lz-string.min.js?v=12"></script>
+  <script src="./vendor/qrcode.js?v=12"></script>
+  <script src="./vendor/jsQR.js?v=12"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>

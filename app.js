@@ -2,6 +2,14 @@ const STORAGE_KEY = "roster-workspace-v1";
 const STATUSES = ["todo", "progress", "done"];
 const STATUS_LABELS = { todo: "To Do", progress: "In Progress", done: "Done" };
 const emptyState = () => ({ version: 1, members: [], events: [], tasks: [], expenses: [], deletedMemberIds: [] });
+const WORKSPACE_KEY_MAP = { version: "v", members: "m", events: "e", tasks: "t", expenses: "x", deletedMemberIds: "z" };
+const COLLECTION_SCHEMAS = {
+  members: { short: "m", keys: { id: "i", name: "n", createdAt: "c", updatedAt: "u" } },
+  events: { short: "e", keys: { id: "i", title: "t", date: "d", startTime: "s", endTime: "e", location: "l", createdAt: "c", updatedAt: "u" } },
+  tasks: { short: "t", keys: { id: "i", title: "t", assigneeId: "a", assigneeName: "n", status: "s", createdAt: "c", updatedAt: "u" } },
+  expenses: { short: "x", keys: { id: "i", description: "d", amountCents: "a", paidBy: "p", paidByName: "n", participantIds: "s", participantNames: "r", createdAt: "c", updatedAt: "u" } }
+};
+const REQUIRED_SYNC_FIELDS = new Set(["version", "id", "name", "title", "date", "startTime", "endTime", "location", "status", "description", "paidBy"]);
 
 let state = loadState();
 let toastTimer;
@@ -74,13 +82,90 @@ function getSyncBaseUrl() {
   return window.location.href.split("#")[0];
 }
 
+function compactSyncValue(value, key) {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "string" && value.trim() === "" && !REQUIRED_SYNC_FIELDS.has(key)) return undefined;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return undefined;
+    return value.map((item) => compactSyncValue(item)).filter((item) => item !== undefined);
+  }
+  if (typeof value === "object") {
+    const compact = {};
+    for (const [nestedKey, nestedValue] of Object.entries(value)) {
+      const compacted = compactSyncValue(nestedValue, nestedKey);
+      if (compacted !== undefined) compact[nestedKey] = compacted;
+    }
+    return Object.keys(compact).length ? compact : undefined;
+  }
+  return value;
+}
+
+function compactSyncRecord(record, schema) {
+  const compact = {};
+  for (const [key, value] of Object.entries(record)) {
+    const compacted = compactSyncValue(value, key);
+    if (compacted !== undefined) compact[schema[key] || key] = compacted;
+  }
+  return compact;
+}
+
+function compactSyncWorkspace(workspace) {
+  const compact = {};
+  for (const [key, value] of Object.entries(workspace)) {
+    const collection = COLLECTION_SCHEMAS[key];
+    if (collection) {
+      if (Array.isArray(value) && value.length) {
+        compact[collection.short] = value.map((record) => compactSyncRecord(record, collection.keys));
+      }
+      continue;
+    }
+    const compacted = compactSyncValue(value, key);
+    if (compacted !== undefined) compact[WORKSPACE_KEY_MAP[key] || key] = compacted;
+  }
+  return compact;
+}
+
+function expandSyncRecord(record, schema) {
+  const expandedKeys = Object.fromEntries(Object.entries(schema).map(([key, short]) => [short, key]));
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [expandedKeys[key] || key, value]));
+}
+
+function expandSyncWorkspace(value, errorMessage) {
+  if (isWorkspace(value)) return normalizeWorkspace(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(errorMessage);
+
+  const expandedKeys = Object.fromEntries(Object.entries(WORKSPACE_KEY_MAP).map(([key, short]) => [short, key]));
+  const expanded = {};
+  for (const [key, item] of Object.entries(value)) {
+    const fullKey = expandedKeys[key] || key;
+    const collection = COLLECTION_SCHEMAS[fullKey];
+    if (collection && Array.isArray(item)) {
+      expanded[fullKey] = item.map((record) => expandSyncRecord(record, collection.keys));
+    } else {
+      expanded[fullKey] = item;
+    }
+  }
+  const workspace = normalizeWorkspace(expanded);
+  if (!isWorkspace(workspace)) throw new Error(errorMessage);
+  return workspace;
+}
+
 function createSyncUrl() {
-  const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(state));
+  const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(compactSyncWorkspace(state)));
   const url = `${getSyncBaseUrl()}#data=${compressed}`;
   document.querySelector("#sync-link").value = url;
   document.querySelector("#copy-sync").disabled = false;
   document.querySelector("#write-nfc").disabled = false;
+  updateSyncSizeStatus(url);
   return url;
+}
+
+function updateSyncSizeStatus(url) {
+  const byteLength = new TextEncoder().encode(url).length;
+  const status = document.querySelector("#sync-size-status");
+  status.classList.toggle("warning", byteLength > 430 && byteLength <= 490);
+  status.classList.toggle("too-large", byteLength > 490);
+  status.textContent = `${url.length.toLocaleString()} characters · ${byteLength.toLocaleString()} bytes${byteLength > 490 ? " · Too large for NTAG215 — max ~490 chars" : ""}`;
 }
 
 function refreshSyncShare() {
@@ -288,8 +373,7 @@ function extractPayload(input) {
   let encoded = trimmed;
   if (trimmed.startsWith("{")) {
     const parsed = JSON.parse(trimmed);
-    if (!isWorkspace(parsed)) throw new Error("That JSON is not a Roster workspace.");
-    return normalizeWorkspace(parsed);
+    return expandSyncWorkspace(parsed, "That JSON is not a Roster workspace.");
   }
   if (/^https?:\/\//i.test(trimmed)) {
     const url = new URL(trimmed);
@@ -302,8 +386,7 @@ function extractPayload(input) {
   const decoded = LZString.decompressFromEncodedURIComponent(encoded);
   if (!decoded) throw new Error("Could not decode this sync link.");
   const parsed = JSON.parse(decoded);
-  if (!isWorkspace(parsed)) throw new Error("The link does not contain a valid Roster workspace.");
-  return normalizeWorkspace(parsed);
+  return expandSyncWorkspace(parsed, "The link does not contain a valid Roster workspace.");
 }
 
 function mergeRecords(current, incoming) {
@@ -531,6 +614,9 @@ document.querySelector("#merge-sync").addEventListener("click", () => {
 });
 
 const scanQrButton = document.querySelector("#scan-qr");
+const uploadQrImageButton = document.querySelector("#upload-qr-image");
+const qrImageInput = document.querySelector("#qr-image-input");
+const captureFrameButton = document.querySelector("#capture-frame");
 const stopCameraButton = document.querySelector("#stop-camera");
 const qrScanner = document.querySelector("#qr-scanner");
 const qrViewfinder = document.querySelector("#qr-viewfinder");
@@ -557,6 +643,7 @@ function stopQrScanner() {
   qrScanner.hidden = true;
   qrViewfinder.hidden = false;
   scanQrButton.disabled = false;
+  captureFrameButton.hidden = true;
   stopCameraButton.hidden = true;
   qrScanStatus.hidden = true;
   qrScanStatus.classList.remove("error");
@@ -567,6 +654,7 @@ function showQrScanMessage(message, isError) {
   qrScanner.hidden = false;
   const cameraActive = qrCameraStream !== null;
   qrViewfinder.hidden = !cameraActive;
+  captureFrameButton.hidden = !cameraActive;
   stopCameraButton.hidden = !cameraActive;
   scanQrButton.disabled = cameraActive;
   qrScanStatus.textContent = message;
@@ -583,20 +671,33 @@ function isSyncUrl(value) {
   }
 }
 
+function loadQrImage(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const imageUrl = URL.createObjectURL(file);
+    image.onload = () => {
+      URL.revokeObjectURL(imageUrl);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(imageUrl);
+      reject(new Error("Could not read the selected image."));
+    };
+    image.src = imageUrl;
+  });
+}
+
 function scanQrFrame(timestamp, session) {
   if (session !== qrScanSession || !qrCameraStream) return;
 
   try {
     if (timestamp - qrLastScanAt >= 150 && qrVideo.readyState >= 2 && qrVideo.videoWidth > 0 && qrVideo.videoHeight > 0) {
       qrLastScanAt = timestamp;
-      const scale = Math.min(1, 800 / qrVideo.videoWidth);
-      const width = Math.round(qrVideo.videoWidth * scale);
-      const height = Math.round(qrVideo.videoHeight * scale);
-      qrCanvas.width = width;
-      qrCanvas.height = height;
-      qrContext.drawImage(qrVideo, 0, 0, width, height);
-      const image = qrContext.getImageData(0, 0, width, height);
-      const result = window.jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
+      qrCanvas.width = qrVideo.videoWidth;
+      qrCanvas.height = qrVideo.videoHeight;
+      qrContext.drawImage(qrVideo, 0, 0, qrCanvas.width, qrCanvas.height);
+      const image = qrContext.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+      const result = window.jsQR(image.data, qrCanvas.width, qrCanvas.height, { inversionAttempts: "dontInvert" });
 
       if (result) {
         if (!isSyncUrl(result.data)) {
@@ -647,6 +748,7 @@ scanQrButton.addEventListener("click", async () => {
   qrScanStatus.hidden = true;
   qrScanStatus.classList.remove("error");
   scanQrButton.disabled = true;
+  captureFrameButton.hidden = true;
   stopCameraButton.hidden = false;
 
   if (!qrContext || typeof window.jsQR !== "function") {
@@ -658,7 +760,9 @@ scanQrButton.addEventListener("click", async () => {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
       throw new Error("Camera access is unavailable in this browser.");
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
     if (session !== qrScanSession) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -666,6 +770,7 @@ scanQrButton.addEventListener("click", async () => {
     qrCameraStream = stream;
     qrVideo.srcObject = stream;
     await qrVideo.play();
+    showQrScanMessage("Scanning... hold QR steady", false);
     qrAnimationFrame = requestAnimationFrame((timestamp) => scanQrFrame(timestamp, session));
   } catch (error) {
     if (session !== qrScanSession) return;
@@ -675,7 +780,69 @@ scanQrButton.addEventListener("click", async () => {
   }
 });
 
+captureFrameButton.addEventListener("click", () => {
+  if (!qrCameraStream || qrVideo.videoWidth === 0 || qrVideo.videoHeight === 0) {
+    showQrScanMessage("Camera is not ready yet. Wait for the viewfinder, then try again.", true);
+    return;
+  }
+  try {
+    qrCanvas.width = qrVideo.videoWidth;
+    qrCanvas.height = qrVideo.videoHeight;
+    qrContext.drawImage(qrVideo, 0, 0, qrCanvas.width, qrCanvas.height);
+    const image = qrContext.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+    const result = window.jsQR(image.data, qrCanvas.width, qrCanvas.height, { inversionAttempts: "attemptBoth" });
+    if (!result) {
+      showQrScanMessage("No QR code found in frame — move closer or adjust lighting and try again", true);
+      return;
+    }
+
+    document.querySelector("#import-link").value = result.data;
+    stopQrScanner();
+    showQrScanMessage("QR captured into link box — tap Merge to import", false);
+  } catch (error) {
+    console.error("Could not capture and decode a QR frame.", error);
+    showQrScanMessage("Could not capture this frame. Keep the camera open and try again.", true);
+  }
+});
+
 stopCameraButton.addEventListener("click", stopQrScanner);
+
+uploadQrImageButton.addEventListener("click", () => {
+  if (!qrScanner.hidden) stopQrScanner();
+  qrImageInput.click();
+});
+
+qrImageInput.addEventListener("change", async () => {
+  const file = qrImageInput.files[0];
+  if (!file) return;
+
+  qrScanner.hidden = false;
+  qrScanStatus.hidden = true;
+  try {
+    const image = await loadQrImage(file);
+    qrContext = qrCanvas.getContext("2d", { willReadFrequently: true });
+    if (!qrContext || typeof window.jsQR !== "function") {
+      throw new Error("QR image decoding is unavailable.");
+    }
+    qrCanvas.width = image.naturalWidth;
+    qrCanvas.height = image.naturalHeight;
+    qrContext.drawImage(image, 0, 0, qrCanvas.width, qrCanvas.height);
+    const imageData = qrContext.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+    const result = window.jsQR(imageData.data, qrCanvas.width, qrCanvas.height, { inversionAttempts: "attemptBoth" });
+    if (!result) {
+      showQrScanMessage("No QR code found in uploaded image. Try another image or paste the sync link instead.", true);
+      return;
+    }
+
+    document.querySelector("#import-link").value = result.data;
+    showQrScanMessage("QR captured into link box — tap Merge to import", false);
+  } catch (error) {
+    console.error("Could not decode the uploaded QR image.", error);
+    showQrScanMessage("Could not read that image. Choose another image or paste the sync link instead.", true);
+  } finally {
+    qrImageInput.value = "";
+  }
+});
 
 function checkIncomingHash() {
   const params = new URLSearchParams(location.hash.slice(1));
